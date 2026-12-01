@@ -1,7 +1,7 @@
 # Plan: agents-replay-predictable-games
 
 Source material: `main.tex`, `results.tex`, `references.bib`, `figures.txt` (6 plates), `followup.txt` (2 plates) at commit aab4f35.
-Target: root `main.tex` (two-column IEEEtran conference, 7 pages) plus `main.pdf`. An earlier single-column draft under `papers/` was superseded and removed.
+Target: root `main.tex` (two-column IEEEtran conference, 8 pages) plus `main.pdf`. An earlier single-column draft under `papers/` was superseded and removed.
 
 ## Proposed title
 Do Agents Replay Games They Can Predict? Separating Cue Use, Prediction Accuracy, and Replay Choice in a Controlled Flight Game
@@ -71,4 +71,12 @@ Appendix A closed form, B run accounting, C query and response formats
 | Detail beyond the original Method; technical support for hypothesis | Sec. III-D (closed form, regimes, support for H1 and its limit) | done |
 | Data and findings | Sec. IV, Tables I-III, Figs. 3-8 | done |
 | Conclusion: wrap-up, learned, surprises, changed assumptions, open questions | Sec. VI | done; reflective statements need the author's confirmation |
-| 6-8 pages, standard template, two-column preferred | IEEEtran conference, 7 pages | done |
+| 6-8 pages, standard template, two-column preferred | IEEEtran conference, 8 pages | done |
+
+## Revision 3 (2026-12-01): general protocol, plain language, RSI background
+- Framing: the contribution is a game-independent protocol (Sec. III-B/C: matched versions with a placebo, paired action questions, blind baselines, cue interventions, replay choice in both orders); Paper Glider is the test game (Sec. III-D).
+- RSI explained in Sec. I and Sec. II from verified sources; Game RSI described at concept level from the collaboration report of 2026-12-01 (no model names, budgets or status).
+- Terminology: success/failure instead of crossing/miss; launch types "fails either way / boost-dependent / succeeds either way"; "pair accuracy" instead of "fully correct"; "placebo" for the decorative panel; "majority rule" and "action-only rule"; experiments numbered 1-4 with descriptive names. Figure plates keep their original labels, mapped in captions.
+- New citations checked this session: Schmidhuber 2007 (title via two reference lists), Zhang et al. DGM (arXiv 2505.22954, ICLR 2026), Wang et al. HGM (arXiv 2510.21614, ICLR 2026), Wu et al. RSIGame (arXiv 2609.39045, PDF read), Chen et al. Recursive Game Creator (arXiv 2610.08621, PDF read).
+- Not verified, therefore not cited: TD-MPC, Dreamer 4, JEPA papers (mentioned only via the course notes, which list them), position-bias literature.
+- Course AI policy (course README): AI text must be cited; an Acknowledgment section states the AI assistance.

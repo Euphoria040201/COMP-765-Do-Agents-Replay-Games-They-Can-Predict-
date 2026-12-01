@@ -1,5 +1,5 @@
 % COMP 765 final project report (two-column IEEE conference format).
-% All model outcomes come from recorded gateway responses; primary-set counts are
+% All model outcomes come from recorded API responses; counts on the first test set are
 % re-derivable from the response grid (figures.pdf, page 3). See verification/.
 \documentclass[conference,letterpaper]{IEEEtran}
 \usepackage[T1]{fontenc}
@@ -24,7 +24,7 @@
 \newcommand{\runin}[1]{\par\textit{#1.}\hspace{0.4em}}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 
-\title{Do Agents Replay Games They Can Predict?\\[6pt]\Large Cue Use, Intervention Prediction and Replay Choice in Paper Glider}
+\title{Do Agents Replay Games They Can Predict?\\[6pt]\Large Cue Use, Outcome Prediction and Replay Choice after a Visual Revision}
 \author{\IEEEauthorblockN{Sicheng Lyu}\IEEEauthorblockA{School of Computer Science, McGill University\\COMP 765, Fall 2026}}
 
 \begin{document}
@@ -32,147 +32,203 @@
 \thispagestyle{plain}
 
 \begin{abstract}
-WorldTest evaluates world-model learning by asking agents environment-level questions, including what an intervention will do.
-We examine that one query type in depth, in a setting where the answer is exact and the same state can be replayed under both actions.
-In \emph{Paper Glider}, an original flight game, a single interface panel is varied while the dynamics stay fixed.
-A frozen vision--language player answers 18 of 24 held-out action--outcome queries correctly when the panel shows launch strength and 16 of 24 when it shows a decorative motif; both extra correct answers come from one nominal launch configuration.
-Follow-up experiments qualify the difference: a repeat of the truthful queries scores 19/24, a constant bar 18/24, and reassigning bar lengths across launches 9/24, with answers moving toward the displayed value.
-On a fresh label-balanced set the ordering reverses (17/24 against 18/24).
-In 12 order-counterbalanced replay sessions the agent takes six optional flights in each version.
-The player uses the cue, yet the truthful cue neither reliably improves accuracy nor earns additional play.
-We propose that intervention queries be scored as counterfactual pairs and accompanied by test-time cue edits.
+Language-model agents can now write a game, play it, judge the result and revise the code, a loop known as recursive self-improvement (RSI).
+When such a loop keeps a revision because a model judge would rather play the new version, it is unclear whether the revision helped the agent understand the game or only changed what the judge looks at.
+We describe a protocol that tests one visual revision at a time.
+It compares the revised game with the unrevised game and with a placebo version, asks the model to predict the outcome of every available action from the same starting state, edits the new visual element at test time to see whether the answers depend on it, and records which version the agent chooses to play again.
+The protocol applies to any game that can be reset and simulated exactly.
+We run it on one small game written for this purpose, in which the revision adds a bar that shows how hard a paper airplane was launched.
+A vision--language model answers 18 of 24 test questions correctly with the bar and 16 of 24 with the placebo; both extra answers come from a single launch setting.
+Showing a wrong bar lowers accuracy to 9 of 24, a constant bar gives 18 of 24, and on a second test set with equal numbers of successes and failures the placebo is one answer ahead.
+Offered a free extra turn, the agent picks each version six times out of twelve.
+The model reads the new element, but reading it does not reliably improve its predictions and does not make the agent play more.
 \end{abstract}
 
 % =====================================================================
 \section{Introduction}
-A player releases a paper glider toward a dashed altitude line.
-From the same release state the player can coast, or apply a boost twelve frames later.
-For some launches the boost decides whether the glider crosses the line; for others even a boost leaves it short.
-A player shown only the pre-launch screen must decide which kind of launch it is before seeing a trajectory.
+A growing line of work lets language-model agents build software and then improve it in a loop: produce a version, test it, judge it, revise it, and repeat.
+In its strict sense \emph{recursive self-improvement} (RSI) means a system that improves itself, including its own ability to improve~\cite{schmidhuber2007godel,zhang2025dgm}. Recent work on game generation uses the term more loosely, for a loop in which an agent repeatedly tests and revises its own output, each round building on the last~\cite{wu2026rsigame}.
+Games are a natural target, because a game that runs is not necessarily a game worth playing, and recent systems have a model play the game and use a model's judgment to decide which version to keep~\cite{wu2026rsigame,chen2026rgc}.
 
-\runin{Starting point}The project starts from WorldTest~\cite{warrier2026worldtest}, which argues that a world model should be judged by the questions it can answer about an environment and which builds a benchmark of grid worlds for that purpose.
-Among its query types, the one we examine most deeply is the \emph{effect of an intervention}: given a state, what happens under an action the agent has not yet taken?
-WorldTest poses such questions across many environments and reports aggregate scores.
-We go the other way and study one intervention in one continuous environment, where the launch state can be reset exactly, both continuations can be simulated, and the frame at which a prediction fails can be inspected.
+This report grew out of \emph{Game RSI}, an ongoing collaboration that asks a narrower question: if the rules and the difficulty of a game are frozen, which changes to its code make an agent want to play it again?
+With the rules frozen, a revision can only change how the game is presented, for example a clearer display, extra visual feedback or a new theme.
+When a model judge prefers such a revision, two explanations are possible. The revision may help the agent understand what its actions will do, or it may only add something the judge likes to see.
+A replay count or a judge's vote cannot tell the two apart.
 
-\runin{Goal}Our Game RSI collaboration studies which revisions of a game an agent chooses to play again.
-If a revision changes several things at once, a replay count says little about what the agent noticed.
-Paper Glider isolates one revision: all versions draw the launch vector, one adds a second reading of its magnitude as a bar, and another puts a decorative wing motif in the same place (\cref{fig:screen}).
-The goal is to find out whether a revision that should make an intervention easier to predict does so, and whether the agent then prefers that version.
+The first explanation is a claim about prediction, which is the subject of this course.
+A \emph{world model} is whatever lets an agent predict what will happen if it takes an action.
+WorldTest~\cite{warrier2026worldtest}, the paper this project starts from, evaluates world models by asking agents questions about an environment. Among its question types, the one we examine most deeply is the question about the effect of an action.
+If a revision helps understanding, the agent should answer such questions more accurately on the revised game.
 
-\runin{Hypotheses}\textbf{H1}: action--outcome prediction is more accurate with the informative panel than with the decorative panel.
-\textbf{H2}: after equal exposure, the agent takes more optional flights in the informative version.
-Prediction is scored against the simulator. Replay is counted only when the agent selects a version and then acts in it. The two are measured in separate sessions so that a displayed score cannot tell the player which version to choose.
+\runin{Approach}
+We propose a protocol that tests one revision at a time and keeps three questions apart.
+\textbf{Q1, cue use}: does the model's answer depend on the new visual element (the \emph{cue})?
+\textbf{Q2, prediction}: are its predictions about actions more accurate with the cue?
+\textbf{Q3, replay}: does the agent choose the revised version when offered another turn?
+The protocol (\cref{sec:protocol}) needs only a game that can be reset to an exact state and simulated. It is not tied to a particular game.
 
-\runin{Summary of findings}H1 receives weak and narrow support and H2 none.
-The informative panel gains two answers out of 24, both at one nominal launch configuration (\cref{sec:primary}).
-Editing the bar at test time shows that the player reads it, since reassigned bars cut accuracy from 19/24 to 9/24, but a constant bar scores 18/24 (\cref{sec:ablation}).
-On a balanced launch set the decorative panel finishes one answer ahead (\cref{sec:balanced}), and replay splits six to six (\cref{sec:replay}).
-These results lead to a proposed change in how intervention queries are scored and reported (\cref{sec:improve}).
+\runin{Test case}
+As a first test we wrote a small game, \emph{Paper Glider} (\cref{fig:screen}).
+The player launches a paper airplane, the glider, by pulling it back and releasing it.
+A dashed horizontal line on the screen marks a target height, and a flight succeeds if the glider rises to that line.
+After release the player can do nothing (\emph{coast}) or give the glider one upward push (\emph{boost}).
+The revision we study adds a bar that shows how hard the launch was pulled.
+
+\runin{Hypotheses}
+\textbf{H1}: a cue that makes a decision-relevant quantity easier to read improves the model's prediction of action outcomes, compared with a placebo element.
+\textbf{H2}: after equal experience with both versions, the agent more often chooses to replay the version with the cue.
+
+\runin{Findings}
+H1 receives weak and narrow support and H2 none.
+The model reads the bar: showing a wrong bar cuts accuracy from 19 to 9 of 24 (\cref{sec:ablation}).
+Yet the true bar gains only two answers, both from one launch setting (\cref{sec:primary}), a constant bar does almost as well, and on a second test set the placebo is one answer ahead (\cref{sec:balanced}).
+Replay choices split evenly (\cref{sec:replay}).
+The answers to Q1, Q2 and Q3 are therefore yes, not reliably, and no, which is why we argue they should be reported separately (\cref{sec:improve}).
 
 \begin{figure*}[t]
 \centering
-\plate{1}{0.80\textwidth}
-\caption{One of the pre-launch images used in the prediction experiment (left) and the same screen region in the three primary conditions (right). The launch vector, target and controls are common to all versions.}
+\plate{1}{0.74\textwidth}
+\caption{Left: the screen the model sees before a launch in Paper Glider. The short line at the glider shows the direction and strength of the pull, and the dashed line is the target height. Right: the one screen region that differs between the three versions of the game: no panel (Original), a placebo panel (Decorative) and the strength bar (Informative).}
 \label{fig:screen}
 \end{figure*}
 
 % =====================================================================
-\section{Related Work}
+\section{Background and Related Work}
 \label{sec:related}
-\runin{World models learned for control}The course unit on learned dynamics~\cite{course765} follows one line of work.
-PlaNet learns a latent transition model from images and plans in that latent space~\cite{planet}.
-Dreamer replaces online planning with a policy trained on imagined latent trajectories~\cite{dreamer}, and its third version runs with fixed hyperparameters across many domains~\cite{hafner2023dreamer}; the course notes continue the family through its fourth version.
-In all of these the model's quality is read off the return of the controller it supports.
-A high return shows that the model is good enough along the trajectories the policy visits. It does not show what the model would say about an action the policy never takes.
+\runin{Recursive self-improvement}
+The idea of a program that rewrites itself to become better is old. The G\"odel machine accepts a change to its own code only if it can prove the change is beneficial~\cite{schmidhuber2007godel}, a condition that is rarely usable in practice.
+Recent systems replace the proof with a test. The Darwin G\"odel Machine lets a coding agent edit its own code, checks every edit on programming benchmarks, and keeps an archive of the resulting agents to branch from~\cite{zhang2025dgm}.
+The Huxley--G\"odel Machine searches the same kind of tree but chooses which agent to extend by how well that agent's descendants perform, after observing that an agent's own benchmark score can be a poor guide to how promising its line is~\cite{wang2025hgm}.
+In all of these the loop is only as good as the evaluation that decides what is kept.
 
-\runin{World models evaluated by questions}WorldTest~\cite{warrier2026worldtest} addresses that gap by separating reward-free interaction from a scored test in a modified environment, so that an agent is assessed on what it learned and not on the reward it collected (\cref{sec:worldtest}).
-Compared with the Dreamer line, the object under test is no longer a trained latent model. It is whatever a general agent, such as a frontier language model, has inferred from interaction.
-Our study keeps WorldTest's behavioural stance, and likewise makes no claim about the player's internal representation, but drops its breadth in exchange for exact, replayable ground truth on one query type.
-It also differs in what the agent gets before the test: WorldTest grants free interaction, whereas our player sees one worked example.
+\runin{RSI for games}
+For a coding benchmark the evaluation is a set of tests. For a game it is harder, because a game with no bugs can still be dull.
+RSIGame has an agent repeatedly play its own generated game, list the problems it finds and revise the code, with a model scoring quality against a rubric~\cite{wu2026rsigame}.
+Recursive Game Creator divides the work among a designer, a builder, a player and a reviewer; the reviewer compares the new version with the current one using the recorded play and keeps the better of the two, and the authors caution that play by proxy agents does not establish that people would enjoy the game~\cite{chen2026rgc}.
 
-\runin{After the target paper}The conference version of WorldTest appeared in 2026~\cite{warrier2026worldtest}.
-Later that year Cloos et al.~\cite{cloos2026play} gave agents a virtual body in an open environment with no stated goal or reward and asked whether the resulting behaviour qualifies as play.
-That question, what an agent does when nothing is asked of it, is the open-ended counterpart of our replay measure.
-We restrict the decision to a single optional flight between two builds that differ in one panel, which makes the choice attributable but far less rich.
-Taken together, the three strands ask whether a model supports control, whether it supports questions, and what the agent chooses to do with it. This report connects the second to the third.
+Game RSI, the collaboration this project belongs to, uses the same loop with a different aim.
+Builder models revise a game's code. A scripted player plays every version with real keyboard and mouse input and records screenshots. A judge model compares two anonymized versions from this evidence and picks the one it would rather play again, and a revision is kept only if the judge picks it in both presentation orders.
+The rules, controls and difficulty are frozen, so builders can change only presentation.
+Two concerns in that project motivate this report. First, a loop that always asks the same judge may end up fitting that judge's taste and not making better games, so independent evaluators vote on the same evidence. Second, what an agent says it prefers may differ from how it spends a limited budget of play, so the two are measured separately.
+We take one presentation change of the kind builders make, a visual hint for launch strength, and examine in a controlled setting what it does to one model's predictions and choices.
+
+\runin{World models: control versus questions}
+The course unit on learned dynamics~\cite{course765} follows models that are learned in order to act. PlaNet learns to predict future images in a compact latent space and plans in that space~\cite{planet}. Dreamer trains a policy on trajectories imagined by such a model~\cite{dreamer}, and its third version works across many domains with one set of hyperparameters~\cite{hafner2023dreamer}. The same notes cover TD-MPC, which plans with a learned latent model, and predictive models of the JEPA family.
+In all of these the model is judged by the reward of the controller built on it, which says little about actions the controller never tries.
+WorldTest~\cite{warrier2026worldtest} instead judges an agent by the questions it can answer after exploring an environment (\cref{sec:worldtest}). We keep that idea, and its stance of scoring behaviour without inspecting internals, but trade its breadth for one question type with exact, replayable answers.
+
+\runin{After the target paper}
+The conference version of WorldTest appeared in 2026~\cite{warrier2026worldtest}, the same year as the game-development systems above.
+Cloos et al.~\cite{cloos2026play} gave agents a virtual body in an open environment with no stated goal or reward and asked whether the resulting behaviour counts as play.
+Their open-ended question, what an agent does when nothing is asked of it, is the broad form of our replay measure, which reduces the choice to one optional turn between two versions.
 
 % =====================================================================
 \section{Method}
 \label{sec:method}
 
-\subsection{The WorldTest protocol}
+\subsection{The target paper: WorldTest}
 \label{sec:worldtest}
 WorldTest has two phases~\cite{warrier2026worldtest}.
-In the \emph{interaction} phase the agent explores a base environment with no reward. It may act, wait, and reset to the initial state as often as it likes, and it decides for itself when to stop.
-In the \emph{test} phase a challenge environment is derived from the base one by changing states, dynamics or observations, or by adding a reward. The agent is told the kind of task but not its parameters and is scored on its behaviour.
-The benchmark instantiation, AutumnBench, has 43 grid-world environments and 129 tasks in three families.
-Masked-frame prediction shows a trajectory whose final frame is partly hidden and asks the agent to pick the correct completion among six candidates.
-Planning gives target colours on a sub-grid and asks for actions that reach them.
-Change detection lets the agent act in an altered environment and asks when the change occurred.
-Scores are behavioural in every case, so agents with different internal models can be compared.
-Humans outperform the evaluated frontier models, and the authors trace part of the gap to exploration and belief updating: models use resets and waiting less than people do and often keep applying rules learned during interaction after test observations contradict them.
+In the \emph{interaction} phase the agent explores an environment with no reward. It may act, wait, and reset to the start as often as it likes, and it decides when to stop.
+In the \emph{test} phase the environment is altered, for instance in its states, rules or observations, or by adding a goal. The agent is told the kind of task but not its details and is scored on what it does.
+The accompanying benchmark, AutumnBench, has 43 grid-world environments and 129 tasks of three kinds.
+Masked-frame prediction shows a sequence of actions and hides part of the final frame; the agent picks the correct completion among six.
+Planning gives a goal pattern and asks for actions that produce it.
+Change detection lets the agent act in an altered environment and asks when the change happened.
+Humans outperform the tested frontier models. The authors trace part of the gap to exploration and to belief updating: models reset and wait less than people do and often keep applying rules learned earlier after new observations contradict them.
 
-\subsection{What we examine and why}
-A masked-frame query asks for the consequence of a \emph{given} action sequence and is scored as one binary choice.
-Two things are therefore hard to read from the score.
-First, a correct answer about one action does not show that the agent knows the action mattered; it may have predicted the same outcome for any action.
-Second, when an environment is revised, a change in the score does not show which observation feature the agent relied on.
-We address the first with paired queries from a reset state and the second with test-time edits of a single cue.
-Both need an environment in which the intervention has an exact, analysable effect, which is the reason for building Paper Glider.
+Two things are hard to read from a prediction score of this kind.
+A correct answer about one action does not show that the agent knows the action mattered, since it might have predicted the same outcome for any action.
+And when an environment's appearance changes, a change in the score does not show which part of the image the agent relied on.
+The protocol below addresses both.
 
-\begin{figure*}[t]
-\centering
-\plate{2}{0.86\textwidth}
-\caption{Left: outcome regimes for the 69-unit target and a frame-12 boost; points are the 12 primary test launches and the curves are the thresholds of \cref{sec:regimes}. Right: timing audit. Each point counts how many of a set's 12 launches cross when the single boost is moved to another frame. The model was queried only about a frame-12 boost or no boost.}
-\label{fig:physics}
-\end{figure*}
+\subsection{Problem setting}
+Consider a game with states $s$, a small set of actions $a$, and a simulator $f$ that returns the outcome $y=f(s,a)\in\{0,1\}$, where 1 means the goal is reached.
+The game shows the state through a renderer $R$ that turns $s$ into an image.
+A \emph{visual revision} replaces $R$ by a new renderer $R'$ and leaves $f$ untouched: the game plays the same and only looks different.
+The system under test is a model that receives an image and an action and returns a prediction $\hat y$.
 
-\subsection{Paper Glider}
-A launch has pull strength $p$, angle $\theta$ and a seed controlling horizontal wind. The initial speed is $3.8+11p$, so the vertical velocity is
+\subsection{Protocol}
+\label{sec:protocol}
+The protocol has five parts. None of them refers to a specific game.
+
+\runin{1) Matched versions}
+Build three renderers: the \emph{original} $R_0$; the \emph{revised} $R_1$, which adds one visual element, the cue; and a \emph{placebo} $R_p$, which adds an element of the same size, position and colours that carries no information about the state. Replay every test state and action under all three and confirm that the simulator output is identical. The placebo separates the effect of the cue's information from the effect of merely adding something to the screen.
+
+\runin{2) Paired action questions}
+From each test state ask one yes/no question per action: ``will this action reach the goal?'' Report accuracy per question and also \emph{pair accuracy}, the share of states for which every action is answered correctly. Only the second shows that the model knows which action is needed.
+
+\runin{3) Blind baselines}
+Report rules that never look at the image: the \emph{majority} rule gives the most common answer, and the \emph{action-only} rule answers from the action alone. A model must beat both before its score says anything about reading the screen.
+
+\runin{4) Cue interventions}
+At test time edit only the pixels of the cue. A \emph{constant} cue shows the same value for every state and so removes its information. A \emph{reassigned} cue shows each state the value that belongs to another state, which keeps the overall mix of values but makes each one wrong. If answers move with the reassigned cue, the model uses the cue (Q1). If the constant cue does about as well as the true one, the cue is not what makes the answers right (Q2).
+
+\runin{5) Replay choice}
+Let the agent play each of two versions once from the same state, then offer it one more turn in either version, or none. Count a choice only when the agent then actually plays, so that the measure is what it does and not what it says. Run every state in both presentation orders, because a model's choice can depend on which option it is shown first (Q3).
+
+\subsection{Test game: Paper Glider}
+A launch is described by two numbers the player sets and one the game sets: the pull strength $p$ between 0 and 1, the launch angle $\theta$, and a random seed for horizontal wind.
+The glider leaves with speed $3.8+11p$, so its upward speed is
 \begin{equation}
 v_0=(3.8+11p)\sin\theta .
 \label{eq:v0}
 \end{equation}
-Every rendering draws the pull vector. The \emph{informative} panel also fills a bar of width $\operatorname{round}(237p)$ pixels. The \emph{decorative} panel has the same box, palette and placement with a fixed wing pattern and a different label. The \emph{original} has no panel.
-Let $u_t=3.2$ if the scheduled boost occurs at frame $t$ while airborne and $u_t=0$ otherwise. From $h_0=0$,
+The game advances in discrete time steps called frames. With $h_t$ the height and $v_t$ the upward speed at frame $t$, and $u_t=3.2$ at the frame of a boost and $0$ otherwise,
 \begin{align}
 h_t &= h_{t-1}+v_{t-1}+u_t, \label{eq:h}\\
-v_t &= 0.996\,(v_{t-1}+u_t)-0.48 . \label{eq:v}
+v_t &= 0.996\,(v_{t-1}+u_t)-0.48 , \label{eq:v}
 \end{align}
-The episode ends at ground contact or after frame 60, and the label is one exactly when the maximum airborne height reaches 69.
-Wind changes the drawn path but does not enter \cref{eq:h,eq:v}. A reset restores the same state for each continuation.
+starting from $h_0=0$. The constant 0.48 plays the role of gravity and the factor 0.996 that of air drag.
+A flight ends when the glider lands or after 60 frames, and it succeeds ($y=1$) if its height ever reaches the target of 69 units.
+The two actions are \emph{coast} (no boost) and \emph{boost} (one push at frame 12). Wind moves the glider sideways on screen but does not appear in \cref{eq:h,eq:v}.
 
-\subsection{Closed form and outcome regimes}
+All three versions draw a short line at the glider that shows the direction and strength of the pull.
+The revised version (\emph{Informative} in the figures) adds a horizontal bar whose length is proportional to $p$.
+The placebo (\emph{Decorative}) puts a fixed wing pattern in a box of the same size and colours.
+The original has neither (\cref{fig:screen}).
+The bar is thus a second, easier-to-read display of a quantity already on screen.
+
+\begin{figure*}[t]
+\centering
+\plate{2}{0.78\textwidth}
+\caption{Left: the three launch types, by pull strength and angle. Launches in the lower region fail with either action (``Both miss''), launches in the middle band succeed only with a boost, and launches in the upper region succeed either way (``Both cross''). Points are the 12 launches of the first test set. Right: a check of the game itself. Each point counts how many of a set's 12 launches succeed when the single boost is given at a different frame. The model was only asked about a boost at frame 12 or no boost.}
+\label{fig:physics}
+\end{figure*}
+
+\subsection{Exact outcomes and launch types}
 \label{sec:regimes}
-Without a boost, \cref{eq:v} is $v_t=rv_{t-1}-g$ with $r=0.996$, $g=0.48$, so $v_t=r^tv_0-g(1-r^t)/(1-r)$. Summing \cref{eq:h} with $A_t=(1-r^t)/(1-r)$ gives
+The update rule can be solved exactly, which gives every question a known answer and supplies the technical basis for H1.
+Without a boost, \cref{eq:v} is $v_t=rv_{t-1}-g$ with $r=0.996$ and $g=0.48$, so $v_t=r^tv_0-g(1-r^t)/(1-r)$. Summing \cref{eq:h} with $A_t=(1-r^t)/(1-r)$ gives
 \begin{equation}
 h_t^{\text{coast}}=v_0A_t-\frac{g\,(t-A_t)}{1-r}.
 \label{eq:closed}
 \end{equation}
-A boost at frame 12 adds $3.2$ to $h_{12}$ and $3.2r$ to $v_{12}$; the extra velocity decays geometrically, so the boosted trajectory is $h_t^{\text{coast}}+3.2A_{t-11}$ for $t\ge12$ while airborne.
-Maximizing over $t$ yields two thresholds: coasting crosses for $v_0\gtrsim8.0764$ and a frame-12 boost lowers this to $v_0\gtrsim6.7322$ (simulator units).
-Launches therefore fall into three regimes (\cref{fig:physics}, left): \emph{stable miss} ($v_0<6.7322$, labels 0,0), \emph{action-sensitive} (labels 0,1) and \emph{stable crossing} ($v_0\ge8.0764$, labels 1,1).
-A vertical-only implementation reproduces the engine's peak heights under both actions to within $6\times10^{-6}$ units on all 24 setups.
+A boost at frame 12 adds $3.2$ to the height and $3.2r$ to the speed; the extra speed fades geometrically, so for $t\ge12$ the boosted height is $h_t^{\text{coast}}+3.2A_{t-11}$ while the glider is in the air.
+Taking the highest point over $t$ gives two thresholds on $v_0$: a coasting glider reaches the target when $v_0\gtrsim8.0764$, and a boosted one when $v_0\gtrsim6.7322$.
+Every launch is therefore one of three types (\cref{fig:physics}, left): it \emph{fails either way} ($v_0<6.7322$), it is \emph{boost-dependent} (succeeds only with the boost), or it \emph{succeeds either way} ($v_0\ge8.0764$).
+Only for boost-dependent launches does the action change the outcome.
+A separate implementation of only \cref{eq:h,eq:v} reproduces the game engine's highest point for both actions to within $6\times10^{-6}$ units on all 24 test launches.
 
-\runin{Technical support for H1, and its limit}The label depends on the state only through $v_0$, and for a fixed angle $v_0$ is increasing in $p$.
-A cue that makes $p$ easier to read should therefore help place a launch in its regime, which is H1.
-The same analysis bounds the benefit: \cref{eq:v0} also contains $\sin\theta$, which the bar does not show, and two launches with nearly equal $p$ can lie in different regimes. \Cref{sec:cases} gives such a pair.
+\runin{Why the bar might help, and where it cannot}
+The outcome depends on the launch only through $v_0$, and at a fixed angle $v_0$ grows with $p$. Making $p$ easier to read should therefore help the model decide the launch type, which is H1.
+The same formula sets a limit: $v_0$ also depends on the angle, which the bar does not show, so two launches with nearly the same bar can be of different types. \Cref{sec:cases} shows such a pair.
 
-\runin{Timing audit}Varying the boost frame in the simulator (\cref{fig:physics}, right) gives 10, 10, 5, 2 and 2 crossings out of 12 on the primary set for frames 1, 6, 12, 18 and 24, against 2 with no boost, and 12, 12, 9, 6 and 3 against 3 on the balanced set. Later impulses have fewer airborne frames to act on, and some arrive after landing.
+\runin{Boost timing}
+Moving the boost to frames 1, 6, 12, 18 or 24 gives 10, 10, 5, 2 and 2 successes out of 12 on the first test set, against 2 with no boost, and 12, 12, 9, 6 and 3 against 3 on the second (\cref{fig:physics}, right). A later boost has less time to act, and some arrive after landing.
 
 \begin{table}[t]
-\caption{Experimental design. A query is one (launch, action, rendering) triple answered \yes/\no.}
+\caption{The four experiments. A question is one launch, one action and one version of the screen, answered \yes{} or \no.}
 \label{tab:design}
 \centering\footnotesize\setlength{\tabcolsep}{3pt}
 \begin{tabularx}{\columnwidth}{@{}lYYr@{}}
 \toprule
- & Launch set & Conditions at test & Size\\
+Experiment & Launches & What varies & Size\\
 \midrule
-E1 & 12 primary held-out & original, decorative, informative & 72 queries\\
-E2 & same 12 & truthful repeat, fixed bar, reassigned bar & 72 queries\\
-E3 & 12 fresh, label-balanced & decorative, informative & 48 queries\\
-E4 & 6 setups $\times$ 2 orders & informative vs.\ decorative build & 12 sessions\\
+1 Versions & 12, first test set & original, placebo, bar & 72 questions\\
+2 Cue edits & same 12 & true, constant, reassigned bar & 72 questions\\
+3 Second set & 12 new, balanced & placebo, bar & 48 questions\\
+4 Replay & 6 launches, 2 orders & bar vs.\ placebo version & 12 sessions\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -183,45 +239,50 @@ E4 & 6 setups $\times$ 2 orders & informative vs.\ decorative build & 12 session
 \plate{3}{\linewidth}
 \end{minipage}\hfill
 \begin{minipage}[c]{.45\textwidth}
-\tabcap{tab:primary}{E1 scores on the primary launches. Baseline rows and the last two columns follow from the grid at left.}
+\tabcap{tab:primary}{Experiment 1: correct answers on the first test set.}
 \centering\footnotesize\setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lccccc@{}}\toprule
- & All & Sens. & Fully & Misses & Cross.\\
-Condition & /24 & /6 & /12 & /17 & /7\\\midrule
-Majority & 17 & 3 & 7 & 17 & 0\\
-Action only & 15 & 6 & 3 & 10 & 5\\\midrule
+ & All & Boost- & Pairs & True & True\\
+ & & dep. & & fail. & succ.\\
+ & /24 & /6 & /12 & /17 & /7\\\midrule
+Majority rule & 17 & 3 & 7 & 17 & 0\\
+Action-only rule & 15 & 6 & 3 & 10 & 5\\\midrule
 Original & 16 & 5 & 5 & 10 & 6\\
-Decorative & 16 & 5 & 5 & 10 & 6\\
-Informative & \textbf{18} & 5 & \textbf{7} & \textbf{12} & 6\\\bottomrule
+Placebo (Decorative) & 16 & 5 & 5 & 10 & 6\\
+Bar (Informative) & \textbf{18} & 5 & \textbf{7} & \textbf{12} & 6\\\bottomrule
 \end{tabular}\par
 \vspace{0.6em}
-\raggedright\footnotesize Sens.: queries of action-sensitive launches. Fully: launches with both actions correct. Misses/Cross.: negative labels rejected and positive labels recognized.
+\raggedright\footnotesize Boost-dep.: questions about the three boost-dependent launches. Pairs: launches with both actions answered correctly. True fail./succ.: correct answers among the 17 failing and 7 succeeding flights. The two rules and the last two columns are computed from the grid at left.
 \end{minipage}
-\figcap{fig:grid}{Every E1 response. Y denotes a predicted crossing; green marks a correct answer and orange an error. The horizontal line separates seeds 53 and 97, and rows in the same position within the halves share a nominal configuration.}
+\figcap{fig:grid}{Every answer in Experiment 1. Rows are the 12 test launches and column pairs are the two actions. ``Simulator'' is the true outcome. Y means a predicted or true success and N a failure; green marks a correct answer and orange an error. The line separates the two random seeds, and rows in the same position above and below it are the same base launch.}
 \end{figure*}
 
-\subsection{Experiments}
-\Cref{tab:design} lists the four experiments. All use the frozen player \model{} through a Responses gateway, with a fresh context per request and no training.
+\subsection{Experimental setup}
+\Cref{tab:design} lists the four experiments.
+The model is \model{}, a vision--language model used through its API without any fine-tuning. Every question is sent in a new conversation, so the model cannot carry information from one question to the next.
 
-\runin{Launch sets}The primary development and test sets each hold six nominal configurations with small independent perturbations under two seeds (7 and 29 for development, 53 and 97 for test). The test set has 7 positive and 17 negative labels over 24 queries, and three of its launches are action-sensitive. For every state and action we checked that rendering each interface leaves the simulated trace and terminal fields unchanged.
-The balanced set has 12 new launches (seed 7652026) with pull and angle uniform on $[0.30,0.90]$ and $[30^\circ,55^\circ]$, keeping the first three stable misses, six action-sensitive states and three stable crossings. No model output entered the selection.
+\runin{Test launches}
+The first set comes from six base launches, each slightly perturbed at random under two seeds. Seeds 7 and 29 give a development set, used for the solved example in the prompt and to fix the majority rule, and seeds 53 and 97 give the 12 held-out test launches. These yield 24 questions, 7 with a true success and 17 with a true failure; three launches are boost-dependent.
+Because failures dominate that set, we drew a second set of 12 new launches with pull and angle uniform on $[0.30,0.90]$ and $[30^\circ,55^\circ]$, keeping the first three that fail either way, six that are boost-dependent and three that succeed either way. It has 12 questions of each outcome. No model output was used to choose launches.
 
-\runin{Prediction queries (E1--E3)}Each call contains one worked development image with the outcomes of both actions, a new pre-launch image, and a named action. The player answers \yes{} or \no. The worked example is the same launch throughout, rendered in the condition under test; in it coasting misses and boosting crosses.
+\runin{Questions (Experiments 1--3)}
+Each prompt contains one solved example, namely a development launch shown with the outcome of both actions, followed by the image of a new launch and a named action. The model answers \yes{} or \no. The example is the same launch throughout and is drawn in the version being tested; in it coasting fails and boosting succeeds.
 
-\runin{Bar interventions (E2)}E2 edits only the bar-fill pixels of the test image (\cref{fig:counter}). The \emph{truthful repeat} reissues the 24 informative queries unchanged, checked pixel by pixel against the saved inputs, and measures call-to-call variation. The \emph{fixed} bar always shows $p=0.55$. For the \emph{reassigned} bar the 12 true strengths are sorted and their ranks rotated by six, so every length appears once, no launch keeps its own, the six weakest launches get longer bars and the six strongest get shorter ones. The worked example stays truthful and the 72 requests are interleaved in a seeded order.
+\runin{Cue edits (Experiment 2)}
+We change only the filled length of the bar in the test image (\cref{fig:counter}). The \emph{true} bar repeats the 24 bar questions of Experiment 1 unchanged, which measures how much answers vary between identical calls. The \emph{constant} bar always shows $p=0.55$. For the \emph{reassigned} bar we sort the 12 true strengths and shift each launch six places in that order, so every length is used once, no launch keeps its own, the six weakest launches get longer bars and the six strongest get shorter ones. The line at the glider still shows the true pull.
 
 \begin{figure}[t]
 \centering
 \plate{6}{0.80\columnwidth}
-\caption{The E2 intervention on \caseid{test-01}, as crops of the image given to the player. Only the bar fill changes.}
+\caption{The three bars of Experiment 2 for launch \caseid{test-01}, cropped from the images given to the model. ``Truthful'' is the true bar and ``Fixed'' the constant one.}
 \label{fig:counter}
 \end{figure}
 
-\runin{Replay sessions (E4)}After one flight in each of two anonymous builds, A and B, the player receives both before/after observations and may play A again, play B again, or stop. A selection triggers a further action request, and a replay counts only when that input is valid and the simulator executes it. All flights of a session start from the same launch state. Each of six setups is run in both presentation orders.
+\runin{Replay (Experiment 4)}
+In a session the agent flies once in each of two versions, labelled only A and B, then sees the before and after images of both flights and may play A again, play B again, or stop. If it picks a version it is asked for an action, and the replay counts once the simulator has executed that action. All flights of a session start from the same launch. Each of six launches is run with the bar version shown first and with the placebo shown first.
 
-\runin{Metrics and baselines}We report accuracy over all queries, accuracy on action-sensitive launches, and the number of \emph{fully correct} launches, for which both actions are answered correctly. Invalid answers count as errors.
-Conditions are compared by matched wins and losses with an exact two-sided sign test; the two queries of a launch are not independent, so these $p$-values are descriptive.
-Two image-blind rules calibrate the scores: \emph{majority} always predicts a miss (the development majority), and \emph{action-only} predicts a miss for a coast and a crossing for a boost.
+\runin{Scoring}
+An answer is correct when it matches the simulator; an unreadable answer would count as wrong. For paired comparisons we count questions that one condition gets right and the other wrong, and test whether such wins and losses are balanced with an exact sign test. The two questions about one launch are related, so the $p$-values are only descriptive.
 
 % =====================================================================
 \section{Findings}
@@ -229,134 +290,164 @@ Two image-blind rules calibrate the scores: \emph{majority} always predicts a mi
 
 \begin{figure*}[t]
 \centering
-\plate{4}{0.76\textwidth}
-\caption{Recorded-engine trajectories for four held-out launches. Both actions start from the same state. The red tick marks frame 12, dots mark peaks and the dotted line is the target. Labels are peak heights; the corresponding responses are in \cref{fig:grid}.}
+\plate{4}{0.68\textwidth}
+\caption{Simulated height over time for four test launches, coasting (dashed) and boosted (solid) from the same start. The red tick marks frame 12, where the boost is applied, dots mark the highest point with its height, and the dotted line is the target. The model's answers for these launches are in \cref{fig:grid}.}
 \label{fig:cases}
 \end{figure*}
 
-\subsection{E1: two answers gained on the primary set}
+\subsection{Experiment 1: the bar gains two answers}
 \label{sec:primary}
-The informative panel scores 18/24 (75.0\%) and the decorative panel and original each 16/24 (66.7\%); all 72 responses are valid (\cref{tab:primary}).
-Across the 24 matched informative--decorative comparisons there are two wins, no losses and 22 ties ($+8.3$ points, sign test $p=0.50$), one win per seed.
-Both wins correct a prediction that a boosted glider would cross on a stable-miss launch (\caseid{test-01}, \caseid{test-07}; \cref{fig:grid}).
-The informative panel rejects 12 of 17 misses against 10 for each control, and all three recognize six of seven crossings.
+With the bar the model answers 18 of 24 questions correctly (75.0\%); with the placebo and with the original screen it answers 16 (66.7\%) (\cref{tab:primary}). All 72 answers are valid.
+Comparing bar and placebo question by question, the bar wins two, loses none and ties 22 (sign test $p=0.50$).
+Both wins are the same correction. On a launch that fails either way (\caseid{test-01} and its second-seed twin \caseid{test-07}), the model without the bar predicts that the boost will succeed, and with the bar it correctly predicts failure (\cref{fig:grid}).
+The bar version identifies 12 of the 17 failing flights against 10 for each of the other two, and all three identify six of the seven successes.
 
-The two controls tie for different reasons. In \caseid{test-05} the original misses a crossing under coasting that both panelled versions catch, and in \caseid{test-11} only the original sees that coasting suffices. A decorative element changed two answers, in opposite directions.
+\runin{The placebo is not neutral}
+The placebo and the original tie at 16 for different reasons. On \caseid{test-05} the original misses a success under coasting that both panel versions get; on \caseid{test-11} only the original sees that coasting is enough. An element that carries no information changed two answers, in opposite directions.
 
-The majority rule scores 17/24, so the informative version finishes one query above a rule that ignores image and action. On the six action-sensitive queries each rendering gets 5/6 against 3/6 for that rule; action-only gets 6/6 there by construction but 15/24 overall. On fully correct launches the renderings get 5, 5 and 7 of 12, action-only 3, and majority 7, since seven launches are stable misses.
-Most errors are predicted crossings after a boost where neither action crosses (five of eight for each control, three of six for the informative panel), which is the direction the worked example's pattern would push.
+\runin{Baselines}
+The majority rule (always answer ``fail'') scores 17, one below the bar version. On the six boost-dependent questions every version scores 5 against 3 for that rule, while the action-only rule (``coast fails, boost succeeds'') scores 6 there by construction and 15 overall.
+In pair accuracy the three versions get 5, 5 and 7 of 12 launches, the action-only rule 3, and the majority rule 7, because seven launches fail either way.
+Most of the model's errors are predicted successes after a boost on launches that fail either way (five of eight errors for the original and for the placebo, three of six for the bar). This is the answer the action-only rule would give, and it is also the pattern of the solved example in the prompt.
 
-The two wins are the two seeds of one nominal configuration. They are a repeated observation at one pull and angle, not evidence across the state space.
+\runin{How much evidence this is}
+The two wins come from the two seeds of one base launch. They are one observation made twice, at one pull strength and angle.
 
-\subsection{E2: answers follow the displayed bar}
+\subsection{Experiment 2: answers follow the bar}
 \label{sec:ablation}
-The truthful repeat scores 19/24 and agrees with 23 of the 24 E1 answers (\cref{tab:ablate}); both E1 corrections survive. One changed answer is the scale of call-to-call variation.
+Repeating the bar questions gives 19 of 24 and the same answer as before on 23 questions (\cref{tab:ablate}), so about one answer in 24 changes between identical calls. Both corrections from Experiment 1 persist.
 
-Reassigned bars give 9/24. The truthful repeat wins 13 matched queries and loses three ($p=0.021$), and the reassigned arm misses all seven genuine crossings. Every launch with a positive label lies in the stronger half of the set and so receives a shorter bar.
-The shift is directional (\cref{fig:transfer}, left). Counting \yes{} answers over a launch's two actions, all six launches given a shorter bar receive fewer, four of the six given a longer bar receive more, two are unchanged, and none moves the other way.
-The simulated trajectories are identical across arms, so the change is due to the displayed magnitude.
+With the reassigned bar accuracy falls to 9. The true bar wins 13 questions and loses three ($p=0.021$), and the model misses all seven true successes: every launch with a success is among the six strongest and is therefore shown a shorter bar.
+The change has a clear direction (\cref{fig:transfer}, left). Counting \yes{} answers over a launch's two actions, all six launches shown a shorter bar get fewer, four of the six shown a longer bar get more, two are unchanged, and none moves the other way.
+The flights themselves are identical in all three conditions, so the model's answers depend on the displayed length.
 
-The fixed bar scores 18/24, three wins and two losses against the truthful repeat ($p=1.0$), although it yields 6 fully correct launches against 8. A state-inconsistent bar is far more disruptive than an uninformative one (\cref{fig:follow}).
+With the constant bar the model scores 18, with three wins and two losses against the true bar ($p=1.0$), though pair accuracy drops from 8 to 6 launches. A wrong bar does far more damage than an uninformative one (\cref{fig:follow}).
 
 \begin{table}[t]
-\caption{E2 (edited bar) and E3 (balanced launches). No response was invalid. W/L: matched wins and losses of the first row of a block against that row.}
+\caption{Experiments 2 and 3: correct answers. All answers were valid. Wins/losses compare the first row of a block with that row, question by question.}
 \label{tab:ablate}
-\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
 \begin{tabular}{@{}llcccc@{}}
 \toprule
- & Input at test & All/24 & Sens. & Fully/12 & W/L\\
+ & Screen at test & All & Boost-dep. & Pairs & Wins/\\
+ & & /24 & & /12 & losses\\
 \midrule
-E2 & Truthful repeat & 19 & 5/6 & 8 & --\\
- & Fixed bar & 18 & 6/6 & 6 & 3/2\\
+Exp.~2 & True bar (repeat) & 19 & 5/6 & 8 & --\\
+ & Constant bar & 18 & 6/6 & 6 & 3/2\\
  & Reassigned bar & 9 & 3/6 & 3 & 13/3\\
 \midrule
-E3 & Informative & 17 & 8/12 & 6 & --\\
- & Decorative & 18 & 10/12 & 7 & 3/4\\
- & Majority & 12 & 6/12 & 3 & \\
- & Action only & 18 & 12/12 & 6 & \\
+Exp.~3 & Bar & 17 & 8/12 & 6 & --\\
+ & Placebo & 18 & 10/12 & 7 & 3/4\\
+ & Majority rule & 12 & 6/12 & 3 & \\
+ & Action-only rule & 18 & 12/12 & 6 & \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{figure*}[t]
 \centering
-\fplate{1}{0.80\textwidth}
-\caption{Accuracy in E2 (left) and E3 (right) with numerators and denominators. The panels use different launch distributions and should be compared only within panel.}
+\fplate{1}{0.74\textwidth}
+\caption{Share of correct answers in Experiment 2 (left; Truthful, Fixed and Reassigned are the true, constant and reassigned bars) and Experiment 3 (right), with counts above the columns. Dark blue columns are all questions and green columns the boost-dependent ones (``action-sensitive'' in the legend). The two panels use different launches and should not be compared with each other.}
 \label{fig:follow}
 \end{figure*}
 
-\subsection{E3: no transfer to a balanced set}
+\subsection{Experiment 3: no advantage on a second test set}
 \label{sec:balanced}
-On the fresh launches the informative panel scores 17/24 and the decorative panel 18/24, with three informative-only and four decorative-only wins ($p=1.0$); on the 12 action-sensitive queries the scores are 8 and 10.
-Majority now scores 12/24 and action-only 18/24, so neither rendering beats the action-only rule.
-The informative view recognizes all 12 crossings but rejects only five of 12 misses, while the decorative view gets nine of each.
-On this sample the bar goes with a greater willingness to predict success, which helps on crossings and hurts on misses about equally. The E1 advantage does not repeat.
+On the 12 new launches the bar version scores 17 of 24 and the placebo 18, with three questions won by the bar and four by the placebo ($p=1.0$). On the 12 boost-dependent questions the scores are 8 and 10.
+Here the majority rule scores 12 and the action-only rule 18, so neither version beats a rule that ignores the image.
+The two versions err differently. With the bar the model identifies all 12 successes but only five of the 12 failures; with the placebo it gets nine of each.
+On these launches the bar goes with a greater readiness to predict success, which helps and hurts about equally.
 
-\subsection{E4: replay splits evenly}
+\subsection{Experiment 4: replay is split evenly}
 \label{sec:replay}
-The informative and decorative builds each receive six executed replays in 12 sessions (\cref{fig:replay}); no session ended with a stop, an invalid action or a selection without a flight. H2 predicts an informative excess and none appears.
-Build A, shown first, is replayed eight times and B four. In four of six setups the chosen rendering changes when the order is reversed (three always replay the first build, one the second), and two setups choose a consistent rendering. With 12 sessions the order imbalance is within chance (two-sided binomial $p=0.39$).
+The agent replays the bar version six times and the placebo six times (\cref{fig:replay}). It never stops, never gives an invalid action, and never picks a version without then playing. H2 predicts more replays of the bar version, and there is no such excess.
 
-All 24 exposure actions and all 12 optional actions were boosts. Both builds of a session start from the same state, so their flights have the same peak and the outcome gives no reason to prefer either. Five of the six setups never clear the target; setup 10 always does. E4 thus measures willingness to continue with a display under a very narrow action repertoire.
+Position matters at least as much as the version. The version shown first is replayed in eight sessions of 12 and the second in four. For four of the six launches the chosen version flips when the order is reversed, and for two it stays the same. With only 12 sessions this imbalance is within chance (binomial $p=0.39$).
+
+The agent also had little to choose between. It boosted in all 24 first flights and all 12 replays, and since both versions of a session start from the same launch, both flights reach the same height. Five of the six launches never reach the target; one always does.
 
 \begin{figure}[t]
 \centering
 \plate{5}{\columnwidth}
-\caption{E4. The same six setups in both orders (I then D: informative shown first). Each cell gives the rendering actually replayed and whether it was shown first or second. The last row compares the two decisions.}
+\caption{Experiment 4: which version the agent replayed for each of six launches. ``I then D'' means the bar version (Info) was shown first and the placebo (Decor) second. Each cell names the replayed version and whether it had been shown first or second. The bottom row says whether the two orders led to the same version.}
 \label{fig:replay}
 \end{figure}
 
-\subsection{Case studies}
+\subsection{Examples}
 \label{sec:cases}
-\runin{Two corrections at one nominal launch}\caseid{test-01} (pull 0.4178, angle $46.27^\circ$) peaks at 40.11 coasting and 56.21 boosted, 12.79 units short (\cref{fig:cases}). The controls predict that the boost crosses and the informative version correctly predicts a miss. \caseid{test-07} (0.4136, $47.05^\circ$; peaks 40.67 and 57.03) repeats all six answers.
-In E2 a fixed bar brings back the incorrect boosted crossing on both launches, and a long reassigned bar (0.739 for \caseid{test-01}) makes the player predict a crossing even when coasting.
+\runin{The launch behind the two wins}
+\caseid{test-01} has pull 0.4178 and angle $46.27^\circ$. It rises to 40.11 when coasting and 56.21 with a boost, 12.79 short of the target (\cref{fig:cases}). \caseid{test-07} is the same base launch under the other seed (heights 40.67 and 57.03) and draws the same six answers.
+In Experiment 2 the constant bar brings back the wrong ``boost succeeds'' answer for both, and a long reassigned bar (0.739 shown for \caseid{test-01}) makes the model predict success even when coasting.
 
-\runin{A strong pull that still misses}\caseid{test-04} has pull 0.7379 at only $33.22^\circ$; it peaks at 46.07 and 65.03. Every rendering predicts two crossings. The bar correctly shows a strong pull, but by \cref{eq:v0} the outcome depends on the vertical component. Given the short bar of \caseid{test-07} under reassignment, the player correctly predicts two misses: a false cue improves this example although the intervention lowers accuracy overall.
+\runin{A strong pull at a shallow angle}
+\caseid{test-04} is pulled hard, 0.7379, but launched at only $33.22^\circ$. It reaches 46.07 and 65.03, just under the target, and every version predicts success for both actions. The bar is correct and long, but by \cref{eq:v0} what matters is the upward part of the speed. When the reassigned condition shows this launch a short bar, the model correctly predicts two failures: a wrong cue fixes this case while lowering accuracy overall.
 
-\runin{A correct outcome without the action effect}\caseid{test-10} has almost the same pull, 0.7394, at $37.89^\circ$, which puts it in the action-sensitive band (57.37 and 81.17). In every rendering the player answers \yes{} twice. Its boosted answer is correct, yet the pair cannot say which control achieves the goal. The player scores 5/6 on action-sensitive queries, but in one of only three such launches every rendering misses the action distinction. This observation most changed our reading of the accuracy table.
+\runin{Right answer, missing comparison}
+\caseid{test-10} has almost the same pull, 0.7394, at $37.89^\circ$, and is boost-dependent (57.37 coasting, 81.17 boosted). In every version the model says \yes{} to both actions. Its answer for the boost is correct, but the pair does not say which action is needed. The model scores 5 of 6 on boost-dependent questions, yet on one of the three such launches it does not distinguish the actions at all. This case most changed how we read the accuracy table.
 
-\runin{Shortening a truthful bar}In \caseid{test-05} both actions cross (116.90 and 160.23). Shortening the displayed pull from 0.8235 to 0.5348 turns two correct \yes{} answers into two incorrect \no{} answers on unchanged physics.
+\runin{Shortening a correct bar}
+On \caseid{test-05} both actions succeed easily (116.90 and 160.23). Showing 0.5348 in place of the true 0.8235 turns two correct \yes{} answers into two wrong \no{} answers.
 
-\runin{Fresh launches}On fresh setup 10 the glider reaches 49.08 coasting and 69.35 boosted (\cref{fig:transfer}, right). The decorative view gets both right and the informative view also predicts a coasting crossing. On fresh setup 03 both actions cross, so the same two \yes{} answers are correct and the decorative view misses the coast.
+\runin{New launches}
+One new launch reaches 49.08 coasting and 69.35 boosted, barely above the target (\cref{fig:transfer}, right, \caseid{new-10}). The placebo version gets both actions right; the bar version also predicts success for coasting. On \caseid{new-03}, where both actions succeed, the same two \yes{} answers are right and the placebo version misses the coast.
 
-\runin{Order in replay}At setup 02 the player picks build A in both orders, informative in one session and decorative in the other, with every flight peaking at 57.88. At setup 04 it picks the informative build both times, first as A and then as B, with every flight at 65.03. Only the counterbalanced design tells position consistency from version consistency.
+\runin{Position or version}
+For one launch the agent replays whichever version was shown first, which is the bar version in one session and the placebo in the other. For another it replays the bar version in both orders. A single order could not tell these two behaviours apart.
 
 \begin{figure*}[t]
 \centering
-\fplate{2}{0.80\textwidth}
-\caption{Left: E2, change in the number of \yes{} answers over a launch's two actions when the truthful bar is replaced by a reassigned one (overlapping launches offset). Right: E3, one fresh launch per regime; points are simulator peaks and letter pairs give coast and boost answers in the decorative (D) and informative (I) views.}
+\fplate{2}{0.74\textwidth}
+\caption{Left: Experiment 2. For each launch, how the number of \yes{} answers (0 to 2) changes when the true bar is replaced by a reassigned one, against how much longer or shorter the shown bar is. Right: Experiment 3, one new launch of each type, with the highest point when coasting (open) and boosted (filled) and the target (dotted). Letters give the answers for coast and boost with the placebo (D) and the bar (I).}
 \label{fig:transfer}
 \end{figure*}
 
 % =====================================================================
-\section{Discussion and Proposed Improvement}
+\section{Discussion and Proposed Improvements}
 \label{sec:improve}
-\runin{Three claims that come apart}A revision that adds a cue invites three claims. That the agent \emph{uses} the cue is supported: answers move with the displayed value on unchanged physics. That the truthful cue \emph{improves prediction} is not established: the gain is two answers at one configuration, a constant bar comes within one answer, and the order reverses on balanced launches. That the revised version is \emph{replayed more} is not supported.
-The first without the second is no contradiction. The bar reports $p$, while the outcome depends on $(3.8+11p)\sin\theta$; a player leaning on bar length gains where pull decides (\caseid{test-01}) and is misled where angle does (\caseid{test-04}). The balanced-set profile is consistent with the bar acting as a monotone ``more pull, more likely to cross'' signal. This is a hypothesis the present experiments do not test.
+\runin{Three questions, three answers}
+Q1, does the model use the cue? Yes: its answers move with the displayed bar while the flights stay the same.
+Q2, does the true cue improve prediction? Not reliably: the gain is two answers at one launch, a constant bar is within one answer, and the order reverses on the second set.
+Q3, is the revised version replayed more? No.
+Yes on Q1 with no on Q2 is not a contradiction. The bar shows $p$, but the outcome depends on $(3.8+11p)\sin\theta$. A model that leans on the bar gains where pull decides the outcome (\caseid{test-01}) and is misled where the angle does (\caseid{test-04}). The second test set fits a reading in which a longer bar simply makes the model more inclined to say \yes, though we have not tested that reading directly.
 
-\runin{Relation to the target paper}WorldTest reports that models often keep applying rules formed earlier when later observations contradict them~\cite{warrier2026worldtest}. Our reassigned-bar result has a similar flavour: the drawn launch vector still shows the true pull, and the answers nonetheless follow the conflicting bar. The settings differ, and we offer the parallel as a direction to test.
+\runin{What this means for an RSI loop}
+A visual element changed the model's answers without making them more accurate: the reassigned bar, the placebo that altered two answers, and the readier \yes{} of Experiment 3 all show this.
+In a loop where a model judge decides which revision survives, such an element could be kept for the wrong reason.
+We tested a model as a predictor and not as a judge, so this is a risk to check and not a demonstrated failure. It is nonetheless the kind of gap between a judge's preference and real improvement that Game RSI uses independent evaluators to detect.
 
-\runin{Proposed changes to intervention queries}We suggest three additions to a WorldTest-style evaluation, each cheap when an environment can be reset.
-(i) \emph{Score counterfactual pairs.} Ask about every available action from the same state and credit the state only when all answers are right. In E1 this separates the action-only rule (6/6 per query, 3/12 per launch) from a player that discriminates.
-(ii) \emph{Edit one cue at test time.} Keep a fixed and a reassigned version of each cue under study, with the marginal distribution preserved. Accuracy under the truthful cue does not show reliance on it; the reassigned arm does.
-(iii) \emph{Counterbalance any choice measure and give it something to choose between.} For replay we would charge for the boost. A boost never lowers altitude in the current game, so a limited budget would reward saving it on an easy flight and let the same renderings test whether a better forecast improves resource allocation.
+\runin{Beyond this game}
+Nothing in \cref{sec:protocol} depends on gliders. The placebo version, the paired questions, the two cue edits and the replay in both orders can be applied to any game that can be reset and simulated, for any single visual revision. What does not transfer is the result: the numbers here describe one cue, one game and one model.
 
-\runin{Limits}There is one game, one player model and 12 launches per set. The primary set has two perturbed instances per nominal launch and each launch gives two queries, so the effective sample is smaller than the query count. Decoding was not seeded and the repeat measures variation once per item. The balanced set uses fixed quotas, and neither set reflects how often a human would choose a launch. The single worked example shows a miss under coasting and a crossing under boosting, which can encourage the action-only rule. Prediction and replay ran in separate contexts, so the data cannot trace a path from a correct forecast to a replay.
+\runin{Proposed additions to WorldTest-style evaluation}
+(i) \emph{Ask about every action from the same state and score the pair.} In Experiment 1 this separates the action-only rule (6 of 6 per question, 3 of 12 per launch) from a model that tells the actions apart.
+(ii) \emph{Edit one cue at test time}, with a constant and a reassigned version. Accuracy with the true cue does not show that the model relies on it; the reassigned version does.
+(iii) \emph{Give choice measures something to choose between, in both orders.} In our game a boost never lowers the height, so the agent always boosted. A limited number of boosts would reward saving one on an easy launch and would let the same versions test whether a better forecast leads to better decisions.
+
+\runin{Limitations}
+There is one game, one model and 12 launches per set. The first set contains each base launch twice and each launch gives two related questions, so there is less independent evidence than the question count suggests. Answers were sampled without a fixed seed and the repeat was run once. The second set has fixed numbers of each launch type and does not reflect what a person would choose to launch. The single solved example shows ``coast fails, boost succeeds'', which may push answers toward the action-only rule. Prediction and replay were run in separate conversations, so we cannot link a correct prediction to a later replay.
 
 % =====================================================================
 \section{Conclusion}
-\runin{Wrap-up}H1 held only in a narrow sense. The informative bar gained two answers on the primary set by exposing a weak launch that misses even after a boost, and the gain did not survive a balanced sample. H2 did not hold: the numerical cue earned no extra turns. The title question gets a limited answer. In this game the agent did not replay the version it predicted better, and that version was not reliably predicted better.
+\runin{Wrap-up}
+H1 held only narrowly. The bar gained two answers on the first test set by exposing a weak launch that fails even with a boost, and the gain did not carry over to a balanced set. H2 did not hold. The title question gets a limited answer: in this game the agent did not replay the version it predicted better, and that version was not reliably predicted better.
 
-\runin{What we learned}An exact simulator and a reset make every error locatable on a trajectory, which a benchmark aggregate cannot do. A test-time edit of one cue separates reliance on the cue from benefit from it. Image-blind baselines are indispensable at this scale: the always-miss rule sits one query below the best condition.
+\runin{What we learned}
+An exact simulator and a reset let every error be placed on a trajectory, which an aggregate score cannot do. Editing one cue at test time separates relying on a cue from benefiting from it. Baselines that ignore the image are essential at this scale: the majority rule sits one answer below the best condition.
 
-\runin{Surprises}A purely decorative panel changed two answers. A false bar fixed an error that every truthful rendering made. A constant bar did nearly as well as the truthful one. All 36 replay actions were boosts.
+\runin{Surprises}
+A placebo panel changed two answers. A wrong bar fixed an error that every correct screen made. A constant bar did almost as well as the true one. The agent boosted on all 36 flights of the replay experiment.
 
-\runin{Changed assumptions}We began by treating per-query accuracy as the outcome of interest and by expecting an easier-to-read cue to raise it. We now regard the pair of answers from one state as the unit that matters, and cue use, prediction accuracy and replay choice as three separate empirical claims.
+\runin{Changed assumptions}
+We started by treating accuracy per question as the result and expected an easier-to-read cue to raise it. We now treat the pair of answers from one state as the unit that matters, and cue use, prediction accuracy and replay choice as three separate claims.
 
-\runin{Open questions}Is the bar read as a monotone heuristic, and would showing the vertical component instead remove the \caseid{test-04} error? Would a WorldTest-style interaction phase, in place of one worked example, weaken the action-only pattern? Does replay respond once the two versions differ in outcome? Do any of these effects hold across models and under repeated sampling?
+\runin{Open questions}
+Does the model treat a longer bar as ``more likely to succeed'' regardless of angle, and would a bar for upward speed remove the \caseid{test-04} error? Would free exploration, as in WorldTest, in place of one solved example weaken the action-only pattern? Does replay respond once the versions differ in outcome? Do model judges in an RSI loop show the same sensitivity to uninformative visual elements? Do these effects hold for other games and models?
+
+\section*{Acknowledgment}
+The research question comes from the Game RSI collaboration. An AI assistant (Claude) was used to edit and restructure the text of this report and to re-check the reported counts; the experiments, data and conclusions are the author's.
 
 \section*{Reproducibility}
-The primary run (72 E1 queries and 12 replay sessions of four calls each) used 120 model calls with 608,064 input and 11,483 output tokens. The follow-up run (72 E2 and 48 E3 queries) used 120 calls with 612,420 input and 16,482 output tokens; one interrupted response was retried, and a separate image-title check is excluded. A CPU job on Narval simulated trajectories, rendered screenshots and queried the frozen player. Records were matched by launch, action and rendering and checked against the run summaries. Prediction responses are \texttt{YES} or \texttt{NO}; replay accepts \texttt{A}, \texttt{B} or \texttt{STOP}, and the simulator executes \texttt{COAST} or \texttt{BOOST}.
+Experiments 1 and 4 used 120 model calls (608,064 input and 11,483 output tokens) and Experiments 2 and 3 another 120 (612,420 and 16,482); one interrupted call was retried, and a separate image-title check is not part of the results. A CPU job on the Narval cluster ran the simulator, drew the screens and queried the model.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
