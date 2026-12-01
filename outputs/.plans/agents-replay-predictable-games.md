@@ -75,7 +75,8 @@ Appendix A closed form, B run accounting, C query and response formats
 
 ## Revision 3 (2026-12-01): general protocol, plain language, RSI background
 - Framing: the contribution is a game-independent protocol (Sec. III-B/C: matched versions with a placebo, paired action questions, blind baselines, cue interventions, replay choice in both orders); Paper Glider is the test game (Sec. III-D).
-- RSI explained in Sec. I and Sec. II from verified sources; Game RSI described at concept level from the collaboration report of 2026-12-01 (no model names, budgets or status).
+- RSI explained in Sec. I and Sec. II from verified public sources. The research question is stated as the report's own.
+- Related work compares with Dreamer (presented by a classmate in the paper sessions).
 - Terminology: success/failure instead of crossing/miss; launch types "fails either way / boost-dependent / succeeds either way"; "pair accuracy" instead of "fully correct"; "placebo" for the decorative panel; "majority rule" and "action-only rule"; experiments numbered 1-4 with descriptive names. Figure plates keep their original labels, mapped in captions.
 - New citations checked this session: Schmidhuber 2007 (title via two reference lists), Zhang et al. DGM (arXiv 2505.22954, ICLR 2026), Wang et al. HGM (arXiv 2510.21614, ICLR 2026), Wu et al. RSIGame (arXiv 2609.39045, PDF read), Chen et al. Recursive Game Creator (arXiv 2610.08621, PDF read).
 - Not verified, therefore not cited: TD-MPC, Dreamer 4, JEPA papers (mentioned only via the course notes, which list them), position-bias literature.

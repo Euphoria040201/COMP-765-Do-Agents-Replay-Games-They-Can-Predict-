@@ -50,7 +50,7 @@ A growing line of work lets language-model agents build software and then improv
 In its strict sense \emph{recursive self-improvement} (RSI) means a system that improves itself, including its own ability to improve~\cite{schmidhuber2007godel,zhang2025dgm}. Recent work on game generation uses the term more loosely, for a loop in which an agent repeatedly tests and revises its own output, each round building on the last~\cite{wu2026rsigame}.
 Games are a natural target, because a game that runs is not necessarily a game worth playing, and recent systems have a model play the game and use a model's judgment to decide which version to keep~\cite{wu2026rsigame,chen2026rgc}.
 
-This report grew out of \emph{Game RSI}, an ongoing collaboration that asks a narrower question: if the rules and the difficulty of a game are frozen, which changes to its code make an agent want to play it again?
+We ask a narrower question about such loops: if the rules and the difficulty of a game are frozen, which changes to its code make an agent want to play it again?
 With the rules frozen, a revision can only change how the game is presented, for example a clearer display, extra visual feedback or a new theme.
 When a model judge prefers such a revision, two explanations are possible. The revision may help the agent understand what its actions will do, or it may only add something the judge likes to see.
 A replay count or a judge's vote cannot tell the two apart.
@@ -106,15 +106,15 @@ For a coding benchmark the evaluation is a set of tests. For a game it is harder
 RSIGame has an agent repeatedly play its own generated game, list the problems it finds and revise the code, with a model scoring quality against a rubric~\cite{wu2026rsigame}.
 Recursive Game Creator divides the work among a designer, a builder, a player and a reviewer; the reviewer compares the new version with the current one using the recorded play and keeps the better of the two, and the authors caution that play by proxy agents does not establish that people would enjoy the game~\cite{chen2026rgc}.
 
-Game RSI, the collaboration this project belongs to, uses the same loop with a different aim.
-Builder models revise a game's code. A scripted player plays every version with real keyboard and mouse input and records screenshots. A judge model compares two anonymized versions from this evidence and picks the one it would rather play again, and a revision is kept only if the judge picks it in both presentation orders.
-The rules, controls and difficulty are frozen, so builders can change only presentation.
-Two concerns in that project motivate this report. First, a loop that always asks the same judge may end up fitting that judge's taste and not making better games, so independent evaluators vote on the same evidence. Second, what an agent says it prefers may differ from how it spends a limited budget of play, so the two are measured separately.
-We take one presentation change of the kind builders make, a visual hint for launch strength, and examine in a controlled setting what it does to one model's predictions and choices.
+These systems change a whole game at once and judge the whole result. We ask the complementary question of what one change does when everything else is held fixed.
+Two risks make the question worth asking. A loop that always consults the same judge may come to fit that judge's taste and stop making better games. And what an agent says it prefers may differ from how it actually spends its turns.
+Both call for a test in which the true effect of a revision is known, which is what the protocol in \cref{sec:protocol} provides.
 
 \runin{World models: control versus questions}
-The course unit on learned dynamics~\cite{course765} follows models that are learned in order to act. PlaNet learns to predict future images in a compact latent space and plans in that space~\cite{planet}. Dreamer trains a policy on trajectories imagined by such a model~\cite{dreamer}, and its third version works across many domains with one set of hyperparameters~\cite{hafner2023dreamer}. The same notes cover TD-MPC, which plans with a learned latent model, and predictive models of the JEPA family.
-In all of these the model is judged by the reward of the controller built on it, which says little about actions the controller never tries.
+The course unit on learned dynamics~\cite{course765} follows models that are learned in order to act. PlaNet learns to predict future images in a compact latent space and plans in that space~\cite{planet}. Dreamer, which a classmate presented in the paper sessions, learns the same kind of latent model and then trains its policy and value function entirely on trajectories imagined inside it, passing gradients back through the imagined steps~\cite{dreamer}. Its third version works across many domains with one set of hyperparameters~\cite{hafner2023dreamer}, and the same notes cover TD-MPC and models of the JEPA family.
+Dreamer's imagined trajectories are predictions of what an action will lead to, which is exactly what we ask about. But they are never reported or scored on their own: the model is trained on the game it will play and is judged by the reward its policy earns, which says little about actions the policy never tries.
+Our setting differs on each point. The predictor is a general-purpose model that was never trained on the game, it has to state its prediction, and the prediction is checked against the simulator for every action.
+A visual revision would also reach the two differently: Dreamer would have to relearn its image encoder on the new screens, whereas a pretrained model is simply shown them.
 WorldTest~\cite{warrier2026worldtest} instead judges an agent by the questions it can answer after exploring an environment (\cref{sec:worldtest}). We keep that idea, and its stance of scoring behaviour without inspecting internals, but trade its breadth for one question type with exact, replayable answers.
 
 \runin{After the target paper}
@@ -413,7 +413,7 @@ Yes on Q1 with no on Q2 is not a contradiction. The bar shows $p$, but the outco
 \runin{What this means for an RSI loop}
 A visual element changed the model's answers without making them more accurate: the reassigned bar, the placebo that altered two answers, and the readier \yes{} of Experiment 3 all show this.
 In a loop where a model judge decides which revision survives, such an element could be kept for the wrong reason.
-We tested a model as a predictor and not as a judge, so this is a risk to check and not a demonstrated failure. It is nonetheless the kind of gap between a judge's preference and real improvement that Game RSI uses independent evaluators to detect.
+We tested a model as a predictor and not as a judge, so this is a risk to check and not a demonstrated failure. Detecting it inside a loop would take a check that is independent of the judge, such as the test-time edits used here.
 
 \runin{Beyond this game}
 Nothing in \cref{sec:protocol} depends on gliders. The placebo version, the paired questions, the two cue edits and the replay in both orders can be applied to any game that can be reset and simulated, for any single visual revision. What does not transfer is the result: the numbers here describe one cue, one game and one model.
@@ -444,7 +444,7 @@ We started by treating accuracy per question as the result and expected an easie
 Does the model treat a longer bar as ``more likely to succeed'' regardless of angle, and would a bar for upward speed remove the \caseid{test-04} error? Would free exploration, as in WorldTest, in place of one solved example weaken the action-only pattern? Does replay respond once the versions differ in outcome? Do model judges in an RSI loop show the same sensitivity to uninformative visual elements? Do these effects hold for other games and models?
 
 \section*{Acknowledgment}
-The research question comes from the Game RSI collaboration. An AI assistant (Claude) was used to edit and restructure the text of this report and to re-check the reported counts; the experiments, data and conclusions are the author's.
+An AI assistant (Claude) was used to edit and restructure the text of this report and to re-check the reported counts; the experiments, data and conclusions are the author's.
 
 \section*{Reproducibility}
 Experiments 1 and 4 used 120 model calls (608,064 input and 11,483 output tokens) and Experiments 2 and 3 another 120 (612,420 and 16,482); one interrupted call was retried, and a separate image-title check is not part of the results. A CPU job on the Narval cluster ran the simulator, drew the screens and queried the model.

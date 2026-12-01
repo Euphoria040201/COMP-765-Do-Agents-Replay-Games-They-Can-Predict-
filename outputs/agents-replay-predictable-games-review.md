@@ -18,7 +18,7 @@
 - [W5] **MAJOR：单模型、单游戏。** 结论的外部效度只能写成 pilot。
 - [W6] **MINOR：related work 只有 6 篇。** 缺 VLM 直觉物理 / 物理推理基准、LLM 选择中的位置偏差、UI cue 对 agent 的影响几条线。按 Feynman writer 规则我没有引入原稿之外的文献。
 - [W7] **MINOR：可复现性。** 仓库里没有原始 response、模拟器代码、prompt 文本和 balanced 集参数；E2/E3 的计数我只能做内部算术自洽检查，不能独立复算。
-- [W8] **MINOR：命名。** “Informative” 面板其实是对已在屏幕上的 p 的冗余编码，不含 θ；“Game RSI” 全文未定义。
+- [W8] **MINOR：命名。** “Informative” 面板其实是对已在屏幕上的 p 的冗余编码，不含 θ。
 
 ## Questions for Authors
 - [Q1] E4 的 setup 00–10 是否就是主测试集的偶数编号 launch？（setup 04 的 65.03 与 test-04 吻合，其余无法确认，文中未下断言。）
