@@ -1,7 +1,7 @@
 # Plan: agents-replay-predictable-games
 
 Source material: `main.tex`, `results.tex`, `references.bib`, `figures.txt` (6 plates), `followup.txt` (2 plates) at commit aab4f35.
-Target: `papers/agents-replay-predictable-games/main.tex` (LaTeX, because the source is LaTeX), plus compiled PDF.
+Target: root `main.tex` (two-column IEEEtran conference, 7 pages) plus `main.pdf`. An earlier single-column draft under `papers/` was superseded and removed.
 
 ## Proposed title
 Do Agents Replay Games They Can Predict? Separating Cue Use, Prediction Accuracy, and Replay Choice in a Controlled Flight Game
@@ -59,3 +59,16 @@ Appendix A closed form, B run accounting, C query and response formats
 | planet | arXiv 1811.04551 | title, authors matched; venue (ICML 2019) kept from original bib, not re-verified |
 | dreamer | arXiv 1912.01603 | title, authors matched; venue (ICLR 2020) kept from original bib, not re-verified |
 | course765 | GitHub notes page | page resolves, covers PlaNet and Dreamer; instructor name kept from original bib |
+
+## Course requirement checklist (COMP 765 Project Requirements, 2 Nov 2026)
+| Requirement | Where it is addressed | Status |
+|---|---|---|
+| Goal or hypothesis; sub-part of the target paper examined most deeply | Sec. I (Starting point, Goal, Hypotheses) | done; target paper assumed to be WorldTest |
+| Proposal to improve the method | Sec. V (Proposed changes to intervention queries) | done |
+| Related work in own words, incl. class material | Sec. II (PlaNet, Dreamer family, course notes) | done |
+| Papers after the target paper | Sec. II (WorldTest ICML 2026 version; Cloos et al. 2026) | partial: only two post-target items; course repo and peers' papers could not be fetched |
+| Method recap of the target paper in own words | Sec. III-A | done, from the arXiv HTML (fetched text was truncated at ~100k of 155k chars) |
+| Detail beyond the original Method; technical support for hypothesis | Sec. III-D (closed form, regimes, support for H1 and its limit) | done |
+| Data and findings | Sec. IV, Tables I-III, Figs. 3-8 | done |
+| Conclusion: wrap-up, learned, surprises, changed assumptions, open questions | Sec. VI | done; reflective statements need the author's confirmation |
+| 6-8 pages, standard template, two-column preferred | IEEEtran conference, 7 pages | done |

@@ -1,6 +1,6 @@
 # 自评（Feynman reviewer 角色）：Do Agents Replay Games They Can Predict?
 
-对象：`papers/agents-replay-predictable-games/main.tex`。只评证据质量和修改风险，不预测录用。
+对象：根目录 `main.tex`（IEEE 双栏版；本评审写于单栏初稿，结论对双栏版同样适用）。只评证据质量和修改风险，不预测录用。
 
 ## Summary
 单因素对照（只改一个面板）+ 模拟器精确标签，把“用了线索 / 线索提升预测 / 被更多重玩”拆成三个可分别检验的命题。结论是三者分离：模型确实读 bar（reassign 后 19/24 → 9/24），但真实 bar 不稳定地提升准确率（+2/24，balanced 集上反转），replay 6:6。
